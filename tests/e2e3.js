@@ -1,0 +1,37 @@
+const { chromium } = require('playwright');
+const assert = (c, m) => { if (!c) { console.log('FAIL:', m); process.exitCode = 1; } else console.log('ok:', m); };
+(async () => {
+  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+  const p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto('http://localhost:8765/');
+  const act = (a, x = '') => p.click(`[data-act="${a}"]${x}`);
+  const labels = () => p.$$eval('details.adv .grid2 > span:not(.sub)', e => e.map(x => x.textContent).slice(0, 6).join(','));
+  await act('newGame'); await p.click('details.adv summary');
+  console.log('0 người:', await labels());
+  for (const n of ['A', 'B', 'C']) { await p.fill('[data-inp="newName"]', n); await p.press('[data-inp="newName"]', 'Enter'); }
+  const l3 = await labels(); console.log('3 người:', l3);
+  assert(l3.startsWith('Nhất,Nhì,Ba,Hạng 4'), 'luôn hiện Nhất/Nhì/Ba/Hạng 4');
+  const vals = await p.$$eval('[data-inp="rank"]', e => e.map(x => x.value).join(','));
+  assert(vals === '-2,-4,-6', 'giá trị -2/-4/-6: ' + vals);
+  await p.screenshot({ path: 'tests/out/15-cfg.png', fullPage: true });
+  await act('createGame');
+  const g = await p.evaluate(() => window.__gdb.S.games[0]);
+  await act('addRound');
+  const opts = await p.$$eval('.qrow >> nth=0', e => e[0].textContent);
+  console.log('3 người bấm nhanh:', opts);
+  await p.click(`[data-act="qRank"][data-id="${g.players[0].id}"][data-k="1"]`);
+  await p.click(`[data-act="qRank"][data-id="${g.players[1].id}"][data-k="2"]`);
+  await p.click(`[data-act="qRank"][data-id="${g.players[2].id}"][data-k="3"]`);
+  const cells = await p.$$eval('.cell .v', e => e.map(x => x.textContent).join(','));
+  assert(cells === '6,-2,-4', 'bàn 3 người: Bét = -4, Nhất 6: ' + cells);
+  await act('saveRound'); await act('backList');
+  await act('newGame'); await act('cbOk'); await p.fill('[data-inp="newName"]', 'D'); await p.press('[data-inp="newName"]', 'Enter');
+  await act('createGame');
+  const g2 = await p.evaluate(() => window.__gdb.S.games[1]);
+  await act('addRound');
+  for (let i = 0; i < 4; i++) await p.click(`[data-act="qRank"][data-id="${g2.players[i].id}"][data-k="${i + 1}"]`);
+  const c4 = await p.$$eval('.cell .v', e => e.map(x => x.textContent).join(','));
+  assert(c4 === '12,-2,-4,-6', 'bàn 4 người (sau bàn 3 người): 12/-2/-4/-6: ' + c4);
+  console.log('ERRORS', errs); await b.close();
+})().catch(e => { console.log('CRASH', e.message); process.exit(1); });
